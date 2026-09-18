@@ -1,0 +1,295 @@
+@import "tailwindcss";
+
+/* =====================================================================
+   LARP — sistema visual
+   Dourado do logo sobre grafite/carbono. Referências de engenharia:
+   rótulos monoespaçados, cantos chanfrados, malha técnica de fundo.
+   ===================================================================== */
+
+@theme {
+  /* ---- marca ---- */
+  --color-gold-50: #fff8e4;
+  --color-gold-100: #ffedb8;
+  --color-gold-200: #ffdf85;
+  --color-gold-300: #ffcf47;
+  --color-gold-400: #ffc21f;
+  --color-gold-500: #f5b301;
+  --color-gold-600: #d29401;
+  --color-gold-700: #a67300;
+  --color-gold-800: #6d4b00;
+  --color-gold-900: #3d2a00;
+
+  /* ---- superfícies (grafite) ---- */
+  --color-void: #0a0a0c;
+  --color-surface: #101013;
+  --color-raised: #16161a;
+  --color-overlay: #1c1c21;
+  --color-line: #26262d;
+  --color-line-strong: #34343d;
+
+  /* ---- texto ---- */
+  --color-ink: #f4f4f5;
+  --color-ink-muted: #9c9ca6;
+  --color-ink-dim: #6b6b75;
+
+  /* ---- semântica ---- */
+  --color-success: #34c98a;
+  --color-success-dim: #123328;
+  --color-info: #4ea8de;
+  --color-info-dim: #0f2a3b;
+  --color-warning: #f0a030;
+  --color-warning-dim: #33230c;
+  --color-danger: #e5484d;
+  --color-danger-dim: #37151a;
+
+  /* ---- tipografia ---- */
+  --font-display: var(--font-space-grotesk), "Segoe UI", system-ui, sans-serif;
+  --font-sans: var(--font-inter), "Segoe UI", system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), "Cascadia Code", monospace;
+
+  /* ---- animações ---- */
+  --animate-gear: gear 9s linear infinite;
+  --animate-rise: rise 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-fade: fade 0.25s ease-out;
+  --animate-pulse-gold: pulse-gold 2s ease-in-out infinite;
+  --animate-shimmer: shimmer 1.6s linear infinite;
+}
+
+@keyframes gear {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes pulse-gold {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgb(245 179 1 / 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgb(245 179 1 / 0);
+  }
+}
+
+@keyframes shimmer {
+  from {
+    background-position: -200% 0;
+  }
+  to {
+    background-position: 200% 0;
+  }
+}
+
+/* ===================================================================== */
+
+:root {
+  color-scheme: dark;
+}
+
+* {
+  border-color: var(--color-line);
+}
+
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  background-color: var(--color-void);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-feature-settings: "cv02", "cv03", "cv04";
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-display);
+  letter-spacing: -0.015em;
+}
+
+::selection {
+  background: var(--color-gold-500);
+  color: #000;
+}
+
+/* Barra de rolagem discreta, coerente com o tema escuro */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: var(--color-void);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-line);
+  border-radius: 999px;
+  border: 2px solid var(--color-void);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-line-strong);
+}
+
+/* Foco visível e consistente em toda a aplicação */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--color-gold-500);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+@utility label-tech {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-ink-dim);
+}
+
+/* Malha técnica: fundo sutil de "planta baixa" */
+@utility grid-blueprint {
+  background-image:
+    linear-gradient(to right, rgb(255 255 255 / 0.022) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(255 255 255 / 0.022) 1px, transparent 1px);
+  background-size: 44px 44px;
+}
+
+/* Canto chanfrado — assinatura visual dos cards de destaque */
+@utility notched {
+  clip-path: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px);
+}
+
+@utility notched-sm {
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+}
+
+/* Halo dourado usado em elementos ativos */
+@utility glow-gold {
+  box-shadow:
+    0 0 0 1px rgb(245 179 1 / 0.25),
+    0 8px 30px -12px rgb(245 179 1 / 0.45);
+}
+
+@utility text-gradient-gold {
+  background: linear-gradient(100deg, var(--color-gold-300), var(--color-gold-500) 55%, var(--color-gold-700));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Conteúdo em Markdown simplificado (materiais de estudo) */
+@utility prose-larp {
+  line-height: 1.75;
+  color: var(--color-ink);
+
+  & h2 {
+    margin-block: 1.75rem 0.75rem;
+    font-size: 1.25rem;
+    font-weight: 600;
+    color: var(--color-gold-300);
+  }
+
+  & h3 {
+    margin-block: 1.25rem 0.5rem;
+    font-size: 1.05rem;
+    font-weight: 600;
+  }
+
+  & p {
+    margin-block: 0.75rem;
+    color: #d4d4d8;
+  }
+
+  & ul,
+  & ol {
+    margin-block: 0.75rem;
+    padding-left: 1.35rem;
+    color: #d4d4d8;
+  }
+
+  & ul {
+    list-style: disc;
+  }
+  & ol {
+    list-style: decimal;
+  }
+
+  & li {
+    margin-block: 0.35rem;
+  }
+
+  & strong {
+    color: var(--color-ink);
+    font-weight: 600;
+  }
+
+  & a {
+    color: var(--color-gold-400);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  & code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--color-overlay);
+    border: 1px solid var(--color-line);
+    border-radius: 4px;
+    padding: 0.1em 0.35em;
+    color: var(--color-gold-200);
+  }
+
+  & pre {
+    margin-block: 1rem;
+    padding: 1rem;
+    overflow-x: auto;
+    background: #0d0d10;
+    border: 1px solid var(--color-line);
+    border-radius: 10px;
+  }
+
+  & pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    color: #e4e4e7;
+  }
+
+  & blockquote {
+    margin-block: 1rem;
+    padding-left: 1rem;
+    border-left: 2px solid var(--color-gold-600);
+    color: var(--color-ink-muted);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

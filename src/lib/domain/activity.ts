@@ -1,0 +1,73 @@
+/** Tipos de evento registrados no histórico do participante. */
+
+export const ACTIVITY_TYPES = {
+  LOGIN: "LOGIN",
+  ACCOUNT_CREATED: "ACCOUNT_CREATED",
+  PROFILE_UPDATED: "PROFILE_UPDATED",
+  TEAM_JOINED: "TEAM_JOINED",
+  TEAM_LEFT: "TEAM_LEFT",
+  TEAM_TRANSFERRED: "TEAM_TRANSFERRED",
+  MODULE_STARTED: "MODULE_STARTED",
+  MODULE_COMPLETED: "MODULE_COMPLETED",
+  LESSON_COMPLETED: "LESSON_COMPLETED",
+  QUESTION_ANSWERED: "QUESTION_ANSWERED",
+  CHALLENGE_STARTED: "CHALLENGE_STARTED",
+  CHALLENGE_SUBMITTED: "CHALLENGE_SUBMITTED",
+  CHALLENGE_REVIEWED: "CHALLENGE_REVIEWED",
+  XP_GRANTED: "XP_GRANTED",
+  ACHIEVEMENT_UNLOCKED: "ACHIEVEMENT_UNLOCKED",
+  EVALUATION_RECEIVED: "EVALUATION_RECEIVED",
+  STATUS_CHANGED: "STATUS_CHANGED",
+  COHORT_CHANGED: "COHORT_CHANGED",
+  MEETING_ATTENDED: "MEETING_ATTENDED",
+  APPLICATION_SUBMITTED: "APPLICATION_SUBMITTED",
+} as const;
+
+export type ActivityType = (typeof ACTIVITY_TYPES)[keyof typeof ACTIVITY_TYPES];
+
+export const ACTIVITY_LABELS: Record<ActivityType, string> = {
+  LOGIN: "Acesso à plataforma",
+  ACCOUNT_CREATED: "Conta criada",
+  PROFILE_UPDATED: "Perfil atualizado",
+  TEAM_JOINED: "Entrou em uma equipe",
+  TEAM_LEFT: "Saiu da equipe",
+  TEAM_TRANSFERRED: "Transferido de equipe",
+  MODULE_STARTED: "Módulo iniciado",
+  MODULE_COMPLETED: "Módulo concluído",
+  LESSON_COMPLETED: "Conteúdo concluído",
+  QUESTION_ANSWERED: "Questão respondida",
+  CHALLENGE_STARTED: "Desafio iniciado",
+  CHALLENGE_SUBMITTED: "Entrega enviada",
+  CHALLENGE_REVIEWED: "Desafio avaliado",
+  XP_GRANTED: "XP recebido",
+  ACHIEVEMENT_UNLOCKED: "Conquista desbloqueada",
+  EVALUATION_RECEIVED: "Avaliação recebida",
+  STATUS_CHANGED: "Status alterado",
+  COHORT_CHANGED: "Turma alterada",
+  MEETING_ATTENDED: "Presença em encontro",
+  APPLICATION_SUBMITTED: "Inscrição enviada",
+};
+
+/** Ícone (lucide) associado a cada tipo de atividade. */
+export const ACTIVITY_ICONS: Record<ActivityType, string> = {
+  LOGIN: "log-in",
+  ACCOUNT_CREATED: "user-plus",
+  PROFILE_UPDATED: "user-pen",
+  TEAM_JOINED: "users",
+  TEAM_LEFT: "user-minus",
+  TEAM_TRANSFERRED: "arrow-left-right",
+  MODULE_STARTED: "play",
+  MODULE_COMPLETED: "circle-check-big",
+  LESSON_COMPLETED: "book-open-check",
+  QUESTION_ANSWERED: "circle-help",
+  CHALLENGE_STARTED: "flag",
+  CHALLENGE_SUBMITTED: "send",
+  CHALLENGE_REVIEWED: "clipboard-check",
+  XP_GRANTED: "zap",
+  ACHIEVEMENT_UNLOCKED: "award",
+  EVALUATION_RECEIVED: "star",
+  STATUS_CHANGED: "shuffle",
+  COHORT_CHANGED: "calendar",
+  MEETING_ATTENDED: "calendar-check",
+  APPLICATION_SUBMITTED: "clipboard-list",
+};

@@ -1,0 +1,915 @@
+// =====================================================================
+// LARP — Liga Acadêmica de Robótica e Programação (UNDB)
+// Schema da plataforma de acolhimento, imersão e seleção.
+//
+// Notas de portabilidade:
+//   O provider padrão é SQLite para permitir execução local imediata.
+//   SQLite (via Prisma) não suporta `enum`, `Json` nativo nem arrays,
+//   portanto esses campos são `String` com constantes tipadas em
+//   `src/lib/domain/*` e helpers de (de)serialização em `src/lib/json.ts`.
+//   Isso mantém o schema 100% portável para PostgreSQL: basta trocar
+//   `provider = "postgresql"` e rodar as migrations.
+// =====================================================================
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// ---------------------------------------------------------------------
+// IDENTIDADE E ACESSO
+// ---------------------------------------------------------------------
+
+/// Usuário da plataforma. `role` usa RBAC por mapa de permissões
+/// (ver src/lib/auth/rbac.ts), permitindo novos papéis sem migration.
+model User {
+  id           String @id @default(cuid())
+  email        String @unique
+  username     String @unique
+  passwordHash String
+
+  /// PARTICIPANT | ADMIN | COORDINATOR | MENTOR | EVALUATOR | VETERAN
+  role String @default("PARTICIPANT")
+  /// INSCRITO | APROVADO_PENEIRA | EM_IMERSAO | APROVADO | NAO_APROVADO | DESLIGADO
+  status String @default("INSCRITO")
+
+  fullName String
+  phone    String?
+  /// Endereço da foto: `/api/arquivos/<id>` quando enviada do computador,
+  /// ou uma URL externa quando colada pelo participante.
+  avatarUrl String?
+  /// Referência ao arquivo enviado — permite apagar o anterior ao trocar.
+  avatarFileId String?
+  bio      String?
+
+  // Dados coletados no cadastro
+  course          String?
+  period          String?
+  availability    String?
+  priorExperience String?
+  /// JSON: string[] de áreas de interesse
+  interests       String?
+
+  xp       Int     @default(0)
+  active   Boolean @default(true)
+  cohortId String?
+
+  /// Incrementado a cada troca/redefinição de senha. O token carrega esta
+  /// versão; divergência invalida a sessão, derrubando acessos antigos.
+  sessionVersion Int @default(0)
+
+  lastLoginAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  cohort     Cohort?     @relation(fields: [cohortId], references: [id], onDelete: SetNull)
+  avatarFile StoredFile? @relation("UserAvatarFile", fields: [avatarFileId], references: [id], onDelete: SetNull)
+
+  uploadedFiles       StoredFile[]
+  teamMembership      TeamMember?
+  lessonProgress      LessonProgress[]
+  moduleProgress      ModuleProgress[]
+  questionAttempts    QuestionAttempt[]
+  submissions         ChallengeSubmission[]   @relation("SubmissionAuthor")
+  reviewedSubmissions ChallengeSubmission[]   @relation("SubmissionReviewer")
+  evaluationsReceived Evaluation[]            @relation("EvaluationSubject")
+  evaluationsGiven    Evaluation[]            @relation("EvaluationAuthor")
+  achievements        UserAchievement[]
+  xpTransactions      XPTransaction[]         @relation("XPOwner")
+  xpGranted           XPTransaction[]         @relation("XPGrantedBy")
+  notifications       Notification[]
+  activities          ActivityLog[]
+  announcements       Announcement[]
+  teamPosts           TeamPost[]
+  notesReceived       ParticipantNote[]       @relation("NoteSubject")
+  notesWritten        ParticipantNote[]       @relation("NoteAuthor")
+  resetTokens         PasswordResetToken[]
+  application         Application?
+  attendances         Attendance[]            @relation("AttendanceParticipant")
+  attendancesLogged   Attendance[]            @relation("AttendanceRegistrar")
+
+  @@index([role])
+  @@index([status])
+  @@index([cohortId])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// ---------------------------------------------------------------------
+// TURMAS E EQUIPES
+// ---------------------------------------------------------------------
+
+/// Turma / turno do bootcamp (ex.: Turma A — Manhã, 09:00–12:00).
+model Cohort {
+  id          String  @id @default(cuid())
+  code        String  @unique
+  name        String
+  /// MANHA | TARDE | NOITE
+  shift       String  @default("MANHA")
+  startTime   String?
+  endTime     String?
+  description String?
+  active      Boolean @default(true)
+
+  startDate DateTime?
+  endDate   DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  members  User[]
+  teams    Team[]
+  meetings Meeting[]
+}
+
+/// Equipe criada pelo administrador. O PIN nunca é exposto em texto puro:
+/// é armazenado com hash (bcrypt) e comparado no ato da entrada.
+model Team {
+  id          String  @id @default(cuid())
+  code        String  @unique
+  name        String
+  description String?
+  /// Cor de identidade visual (hex)
+  color       String  @default("#F5B301")
+  /// Emoji/ícone curto opcional
+  emblem      String?
+
+  /// bcrypt do PIN — usado na verificação
+  pinHash      String
+  /// HMAC-SHA256(PIN, AUTH_SECRET) — índice cego que permite localizar a
+  /// equipe em O(1) e impede dois times com o mesmo PIN, sem que o PIN
+  /// possa ser recuperado de um dump do banco.
+  pinLookup    String   @unique
+  pinUpdatedAt DateTime @default(now())
+
+  /// OPEN | LOCKED | ARCHIVED
+  status String @default("OPEN")
+
+  maxMembers Int     @default(6)
+  cohortId   String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  cohort      Cohort?               @relation(fields: [cohortId], references: [id], onDelete: SetNull)
+  members     TeamMember[]
+  submissions ChallengeSubmission[]
+  posts       TeamPost[]
+  announcements Announcement[]
+
+  @@index([cohortId])
+  @@index([status])
+}
+
+/// `userId` é único: garante no nível do banco que ninguém pertença
+/// a duas equipes simultaneamente. Transferências são feitas por admin
+/// e registradas no ActivityLog.
+model TeamMember {
+  id     String @id @default(cuid())
+  teamId String
+  userId String @unique
+  /// MEMBER | LEADER
+  role   String @default("MEMBER")
+
+  joinedAt DateTime @default(now())
+
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([teamId])
+}
+
+model TeamPost {
+  id       String  @id @default(cuid())
+  teamId   String
+  authorId String
+  body     String
+  pinned   Boolean @default(false)
+
+  createdAt DateTime @default(now())
+
+  team   Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  author User @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([teamId, createdAt])
+}
+
+// ---------------------------------------------------------------------
+// TRILHA: MÓDULOS, AULAS E MATERIAIS
+// ---------------------------------------------------------------------
+
+model Module {
+  id          String  @id @default(cuid())
+  code        String  @unique
+  slug        String  @unique
+  title       String
+  summary     String?
+  objective   String?
+  description String?
+  /// Chave do ícone (ver src/lib/domain/icons.ts)
+  icon        String  @default("cpu")
+  color       String  @default("#F5B301")
+
+  order            Int
+  xpReward         Int     @default(0)
+  estimatedMinutes Int     @default(0)
+  published        Boolean @default(false)
+  /// SEQUENTIAL | OPEN
+  unlockRule       String  @default("SEQUENTIAL")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  lessons    Lesson[]
+  questions  Question[]
+  challenges Challenge[]
+  materials  Material[]
+  progress   ModuleProgress[]
+  meetings   Meeting[]
+
+  @@index([order])
+}
+
+model Lesson {
+  id       String @id @default(cuid())
+  moduleId String
+  slug     String
+  title    String
+  summary  String?
+  /// Conteúdo em Markdown simplificado
+  content  String?
+
+  order            Int
+  xpReward         Int     @default(0)
+  estimatedMinutes Int     @default(0)
+  published        Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  module    Module           @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  materials Material[]
+  questions Question[]
+  progress  LessonProgress[]
+
+  @@unique([moduleId, slug])
+  @@index([moduleId, order])
+}
+
+/// Material de estudo anexado a um módulo ou a uma aula.
+model Material {
+  id       String  @id @default(cuid())
+  moduleId String?
+  lessonId String?
+
+  /// TEXT | IMAGE | VIDEO | PDF | LINK | CODE | DOC | FILE
+  type        String
+  title       String
+  description String?
+  /// URL para LINK/VIDEO/PDF/IMAGE/FILE. Aponta para `/api/arquivos/<id>`
+  /// quando o arquivo foi enviado do computador.
+  url         String?
+  /// Arquivo enviado, quando houver.
+  fileId      String?
+  /// Conteúdo inline para TEXT/CODE
+  content     String?
+  /// Linguagem para blocos de código
+  language    String?
+  order       Int     @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  module Module?     @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  lesson Lesson?     @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  file   StoredFile? @relation(fields: [fileId], references: [id], onDelete: SetNull)
+
+  @@index([moduleId])
+  @@index([lessonId])
+}
+
+model LessonProgress {
+  id       String @id @default(cuid())
+  userId   String
+  lessonId String
+  /// IN_PROGRESS | COMPLETED
+  status   String @default("IN_PROGRESS")
+
+  completedAt  DateTime?
+  lastAccessAt DateTime  @default(now())
+  createdAt    DateTime  @default(now())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, lessonId])
+  @@index([userId])
+}
+
+model ModuleProgress {
+  id       String @id @default(cuid())
+  userId   String
+  moduleId String
+  /// LOCKED | AVAILABLE | IN_PROGRESS | COMPLETED
+  status   String @default("AVAILABLE")
+
+  /// Liberação manual concedida por um administrador
+  manualUnlock Boolean @default(false)
+
+  startedAt   DateTime?
+  completedAt DateTime?
+  updatedAt   DateTime  @updatedAt
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  module Module @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, moduleId])
+  @@index([userId])
+}
+
+// ---------------------------------------------------------------------
+// QUESTÕES
+// ---------------------------------------------------------------------
+
+model Question {
+  id       String  @id @default(cuid())
+  moduleId String
+  lessonId String?
+
+  /// MULTIPLE_CHOICE | TRUE_FALSE | SHORT_ANSWER
+  type        String
+  prompt      String
+  explanation String?
+  /// EASY | MEDIUM | HARD
+  difficulty  String  @default("EASY")
+  xpReward    Int     @default(10)
+  order       Int     @default(0)
+  published   Boolean @default(true)
+
+  /// Resposta de TRUE_FALSE
+  correctBoolean Boolean?
+  /// JSON: string[] de respostas aceitas (SHORT_ANSWER), comparação normalizada
+  acceptedAnswers String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  module   Module           @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  lesson   Lesson?          @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+  options  QuestionOption[]
+  attempts QuestionAttempt[]
+
+  @@index([moduleId, order])
+}
+
+model QuestionOption {
+  id         String  @id @default(cuid())
+  questionId String
+  text       String
+  isCorrect  Boolean @default(false)
+  order      Int     @default(0)
+
+  question Question          @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  attempts QuestionAttempt[]
+
+  @@index([questionId])
+}
+
+/// Toda tentativa é registrada — base do histórico de evolução.
+model QuestionAttempt {
+  id         String @id @default(cuid())
+  questionId String
+  userId     String
+
+  selectedOptionId String?
+  answerText       String?
+  answerBoolean    Boolean?
+
+  isCorrect     Boolean
+  xpAwarded     Int     @default(0)
+  attemptNumber Int     @default(1)
+
+  createdAt DateTime @default(now())
+
+  question       Question        @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  selectedOption QuestionOption? @relation(fields: [selectedOptionId], references: [id], onDelete: SetNull)
+
+  @@index([userId, questionId])
+  @@index([createdAt])
+}
+
+// ---------------------------------------------------------------------
+// DESAFIOS PRÁTICOS E ENTREGAS
+// ---------------------------------------------------------------------
+
+model Challenge {
+  id       String  @id @default(cuid())
+  moduleId String?
+  slug     String  @unique
+
+  title           String
+  description     String
+  objective       String?
+  instructions    String?
+  materialsNeeded String?
+
+  /// INDIVIDUAL | TEAM
+  scope      String  @default("INDIVIDUAL")
+  /// EASY | MEDIUM | HARD | EXPERT
+  difficulty String  @default("EASY")
+  xpReward   Int     @default(50)
+  dueAt      DateTime?
+  published  Boolean @default(false)
+  allowResubmission Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  module      Module?               @relation(fields: [moduleId], references: [id], onDelete: SetNull)
+  criteria    ChallengeCriterion[]
+  submissions ChallengeSubmission[]
+
+  @@index([moduleId])
+  @@index([published])
+}
+
+/// Critério de avaliação específico de um desafio (rubrica).
+model ChallengeCriterion {
+  id          String  @id @default(cuid())
+  challengeId String
+  label       String
+  description String?
+  maxScore    Int     @default(5)
+  order       Int     @default(0)
+
+  challenge Challenge         @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+  scores    SubmissionScore[]
+
+  @@index([challengeId])
+}
+
+model ChallengeSubmission {
+  id          String  @id @default(cuid())
+  challengeId String
+  /// Autor da entrega (para desafio de equipe, quem registrou)
+  userId      String
+  teamId      String?
+
+  description String?
+  /// DRAFT | SUBMITTED | UNDER_REVIEW | CHANGES_REQUESTED | APPROVED
+  status      String  @default("DRAFT")
+
+  submittedAt DateTime?
+  reviewedAt  DateTime?
+  reviewerId  String?
+  score       Float?
+  feedback    String?
+  xpAwarded   Int       @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  challenge   Challenge              @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+  user        User                   @relation("SubmissionAuthor", fields: [userId], references: [id], onDelete: Cascade)
+  reviewer    User?                  @relation("SubmissionReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+  team        Team?                  @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  attachments SubmissionAttachment[]
+  scores      SubmissionScore[]
+
+  @@unique([challengeId, userId])
+  @@unique([challengeId, teamId])
+  @@index([status])
+  @@index([challengeId])
+}
+
+model SubmissionAttachment {
+  id           String  @id @default(cuid())
+  submissionId String
+  /// LINK | IMAGE | VIDEO | FILE | CODE | TEXT
+  type         String
+  title        String?
+  url          String?
+  /// Arquivo enviado, quando a entrega não for por link.
+  fileId       String?
+  content      String?
+  language     String?
+
+  createdAt DateTime @default(now())
+
+  submission ChallengeSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  file       StoredFile?         @relation(fields: [fileId], references: [id], onDelete: SetNull)
+
+  @@index([submissionId])
+}
+
+model SubmissionScore {
+  id           String  @id @default(cuid())
+  submissionId String
+  criterionId  String
+  score        Int
+  comment      String?
+
+  submission ChallengeSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  criterion  ChallengeCriterion  @relation(fields: [criterionId], references: [id], onDelete: Cascade)
+
+  @@unique([submissionId, criterionId])
+}
+
+// ---------------------------------------------------------------------
+// AVALIAÇÃO DO PARTICIPANTE (processo seletivo)
+// ---------------------------------------------------------------------
+
+/// Critérios configuráveis pelo administrador (conhecimento, evolução, ...).
+model EvaluationCriterion {
+  id          String  @id @default(cuid())
+  key         String  @unique
+  label       String
+  description String?
+  order       Int     @default(0)
+  active      Boolean @default(true)
+
+  scores EvaluationScore[]
+}
+
+model Evaluation {
+  id          String @id @default(cuid())
+  userId      String
+  evaluatorId String
+
+  /// BOOTCAMP | SEMANAL | CHALLENGE | GERAL
+  context String  @default("BOOTCAMP")
+  note    String?
+  /// Média dos critérios, calculada no serviço
+  average Float?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user      User              @relation("EvaluationSubject", fields: [userId], references: [id], onDelete: Cascade)
+  evaluator User              @relation("EvaluationAuthor", fields: [evaluatorId], references: [id], onDelete: Cascade)
+  scores    EvaluationScore[]
+
+  @@index([userId, createdAt])
+}
+
+model EvaluationScore {
+  id           String @id @default(cuid())
+  evaluationId String
+  criterionId  String
+  /// Escala 1..5
+  score        Int
+
+  evaluation Evaluation          @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+  criterion  EvaluationCriterion @relation(fields: [criterionId], references: [id], onDelete: Cascade)
+
+  @@unique([evaluationId, criterionId])
+}
+
+/// Observação livre de um administrador sobre um participante.
+model ParticipantNote {
+  id       String @id @default(cuid())
+  userId   String
+  authorId String
+  body     String
+
+  createdAt DateTime @default(now())
+
+  user   User @relation("NoteSubject", fields: [userId], references: [id], onDelete: Cascade)
+  author User @relation("NoteAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+// ---------------------------------------------------------------------
+// GAMIFICAÇÃO
+// ---------------------------------------------------------------------
+
+/// Faixas de nível configuráveis (Iniciante, Explorador, Maker, ...).
+model LevelTier {
+  id    String  @id @default(cuid())
+  level Int     @unique
+  name  String
+  minXp Int
+  icon  String?
+  color String  @default("#F5B301")
+}
+
+model Achievement {
+  id          String  @id @default(cuid())
+  key         String  @unique
+  name        String
+  description String
+  icon        String  @default("award")
+  /// COMMON | RARE | EPIC | LEGENDARY
+  rarity      String  @default("COMMON")
+  xpReward    Int     @default(0)
+  active      Boolean @default(true)
+  order       Int     @default(0)
+
+  /// MANUAL | LESSONS_COMPLETED | QUESTIONS_CORRECT | MODULES_COMPLETED
+  /// | CHALLENGES_APPROVED | XP_THRESHOLD | TEAM_JOINED | FIRST_SUBMISSION
+  conditionType  String @default("MANUAL")
+  conditionValue Int    @default(0)
+  /// Escopo opcional da condição (ex.: slug do módulo)
+  conditionScope String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  unlocks UserAchievement[]
+}
+
+model UserAchievement {
+  id            String @id @default(cuid())
+  userId        String
+  achievementId String
+
+  unlockedAt DateTime @default(now())
+  /// Concedida manualmente por um administrador
+  grantedById String?
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  achievement Achievement @relation(fields: [achievementId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, achievementId])
+  @@index([userId])
+}
+
+/// Livro-razão de XP. `User.xp` é a soma denormalizada destas transações.
+model XPTransaction {
+  id     String @id @default(cuid())
+  userId String
+  amount Int
+
+  /// LESSON | QUESTION | CHALLENGE | MODULE | ACHIEVEMENT | TEAM | MANUAL | ADJUSTMENT
+  reason      String
+  description String
+  refType     String?
+  refId       String?
+  createdById String?
+
+  createdAt DateTime @default(now())
+
+  user      User  @relation("XPOwner", fields: [userId], references: [id], onDelete: Cascade)
+  createdBy User? @relation("XPGrantedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+}
+
+// ---------------------------------------------------------------------
+// COMUNICAÇÃO E HISTÓRICO
+// ---------------------------------------------------------------------
+
+model Notification {
+  id     String  @id @default(cuid())
+  userId String
+  title  String
+  body   String?
+  /// INFO | CHALLENGE | EVALUATION | TEAM | ACHIEVEMENT | MATERIAL | DEADLINE | XP
+  kind   String  @default("INFO")
+  link   String?
+
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([userId, readAt])
+}
+
+model Announcement {
+  id       String  @id @default(cuid())
+  title    String
+  body     String
+  /// NORMAL | IMPORTANT | URGENT
+  priority String  @default("NORMAL")
+  pinned   Boolean @default(false)
+  active   Boolean @default(true)
+
+  /// ALL | COHORT | TEAM
+  audience String  @default("ALL")
+  cohortId String?
+  teamId   String?
+
+  authorId    String
+  publishedAt DateTime @default(now())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  author User  @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  team   Team? @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@index([active, publishedAt])
+}
+
+/// Histórico completo de atividades — base do acompanhamento de evolução.
+model ActivityLog {
+  id     String @id @default(cuid())
+  userId String
+  /// Ver ACTIVITY_TYPES em src/lib/domain/activity.ts
+  type   String
+  message String
+  /// JSON livre com detalhes do evento
+  metadata String?
+
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([type])
+}
+
+/// Configurações globais editáveis pelo admin (ranking, bootcamp, etc.).
+model AppSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+// ---------------------------------------------------------------------
+// ENCONTROS PRESENCIAIS E PRESENÇA
+// ---------------------------------------------------------------------
+
+/// Encontro presencial do bootcamp (aula, oficina, apresentação).
+model Meeting {
+  id          String  @id @default(cuid())
+  title       String
+  description String?
+  location    String?
+
+  startsAt DateTime
+  endsAt   DateTime
+
+  /// SCHEDULED | OPEN | CLOSED | CANCELLED — `OPEN` libera o check-in.
+  status String @default("SCHEDULED")
+
+  /// Minutos de tolerância antes da presença ser marcada como atraso.
+  lateAfterMinutes Int @default(15)
+  /// XP concedido na primeira presença confirmada.
+  xpReward         Int @default(20)
+
+  /// Segredo do encontro. Gera o token rotativo do QR exibido na sala —
+  /// nunca sai do servidor.
+  checkInSecret String
+
+  /// Turma específica, ou nulo para o encontro valer para todas.
+  cohortId String?
+  /// Módulo da trilha relacionado, quando houver.
+  moduleId String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  cohort      Cohort?      @relation(fields: [cohortId], references: [id], onDelete: SetNull)
+  module      Module?      @relation(fields: [moduleId], references: [id], onDelete: SetNull)
+  attendances Attendance[]
+
+  @@index([startsAt])
+  @@index([status])
+}
+
+/// Presença de um participante em um encontro.
+model Attendance {
+  id        String @id @default(cuid())
+  meetingId String
+  userId    String
+
+  /// PRESENT | LATE | ABSENT | JUSTIFIED
+  status String @default("PRESENT")
+  /// QR | MANUAL — como a presença foi registrada.
+  method String @default("QR")
+
+  checkedInAt    DateTime  @default(now())
+  /// Administrador que registrou, quando lançada manualmente.
+  registeredById String?
+  note           String?
+
+  meeting      Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  user         User    @relation("AttendanceParticipant", fields: [userId], references: [id], onDelete: Cascade)
+  registeredBy User?   @relation("AttendanceRegistrar", fields: [registeredById], references: [id], onDelete: SetNull)
+
+  @@unique([meetingId, userId])
+  @@index([userId])
+}
+
+// ---------------------------------------------------------------------
+// INSCRIÇÃO NO PROCESSO SELETIVO
+// ---------------------------------------------------------------------
+
+/// Formulário preliminar preenchido pelo candidato.
+///
+/// É a fonte da maior parte do perfil — disponibilidade, conhecimento prévio
+/// e motivação — e a base da filtragem no painel administrativo.
+model Application {
+  id     String @id @default(cuid())
+  userId String @unique
+
+  // --- acadêmico
+  course       String
+  period       String
+  registration String?
+
+  // --- disponibilidade
+  preferredShift String
+  /// JSON: string[] com os dias da semana disponíveis
+  availableDays  String?
+  weeklyHours    Int     @default(0)
+  scheduleNotes  String?
+
+  // --- conhecimento (autoavaliação de 1 a 5)
+  programmingLevel Int @default(1)
+  electronicsLevel Int @default(1)
+  roboticsLevel    Int @default(1)
+  /// JSON: string[]
+  knownLanguages   String?
+  /// JSON: string[]
+  knownTools       String?
+
+  // --- interesse
+  motivation  String
+  /// JSON: string[]
+  interests   String?
+  expectations String?
+
+  // --- experiência
+  previousExperience String?
+  hasCompeted        Boolean @default(false)
+
+  /// DRAFT | SUBMITTED
+  status      String    @default("DRAFT")
+  submittedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+}
+
+/// Arquivo enviado pelos usuários (foto de perfil, material, anexo de entrega).
+///
+/// O binário fica no próprio banco para a aplicação funcionar sem depender de
+/// serviço externo — inclusive em hospedagem serverless, onde o disco é
+/// efêmero. Para migrar a um object storage (S3, Vercel Blob), a troca fica
+/// isolada em `src/server/services/file.service.ts`: basta gravar a chave
+/// remota em `externalUrl` e parar de preencher `data`.
+model StoredFile {
+  id       String @id @default(cuid())
+  /// Nome original, usado só na exibição e no download.
+  name     String
+  /// Tipo validado no servidor — nunca o que o navegador declarou.
+  mimeType String
+  size     Int
+  /// AVATAR | MATERIAL | SUBMISSION — define quem pode baixar.
+  scope    String
+
+  /// Conteúdo. Nulo quando o arquivo vive num storage externo.
+  data        Bytes?
+  /// Preenchido apenas na variante com storage externo.
+  externalUrl String?
+
+  uploadedById String?
+  createdAt    DateTime @default(now())
+
+  uploadedBy  User?                  @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  materials   Material[]
+  attachments SubmissionAttachment[]
+  avatarOf    User[]                 @relation("UserAvatarFile")
+
+  @@index([scope])
+}
+
+/// Contador de tentativas para limitar força bruta (login, PIN de equipe).
+///
+/// Persistido no banco — e não em memória — para continuar valendo quando a
+/// aplicação roda em várias instâncias (serverless) ou reinicia.
+model RateLimit {
+  /// Escopo da contagem, ex.: "login:ana@undb.edu.br" ou "team-pin:<userId>"
+  key          String    @id
+  attempts     Int       @default(0)
+  /// Início da janela atual de contagem.
+  windowStart  DateTime  @default(now())
+  /// Enquanto no futuro, novas tentativas são recusadas.
+  blockedUntil DateTime?
+  updatedAt    DateTime  @updatedAt
+
+  @@index([blockedUntil])
+}
