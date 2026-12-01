@@ -1,6 +1,6 @@
 import "dotenv/config";
 
-import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
+import { PrismaPg } from "@prisma/adapter-pg";
 import bcrypt from "bcryptjs";
 import { createHmac, randomBytes, randomInt } from "node:crypto";
 
@@ -18,7 +18,7 @@ import { ACHIEVEMENTS, CURRICULUM, EVALUATION_CRITERIA } from "./seed-data/curri
  * Execute com: npm run db:seed
  */
 
-const adapter = new PrismaBetterSqlite3({ url: process.env.DATABASE_URL! });
+const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL! });
 const db = new PrismaClient({ adapter });
 
 const SEED_PASSWORD = "larp2026";

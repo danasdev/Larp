@@ -233,9 +233,9 @@ export async function getSelectionRows(filters: SelectionFilters = {}) {
       ...(filters.search
         ? {
             OR: [
-              { fullName: { contains: filters.search } },
-              { email: { contains: filters.search } },
-              { username: { contains: filters.search } },
+              { fullName: { contains: filters.search, mode: "insensitive" } },
+              { email: { contains: filters.search, mode: "insensitive" } },
+              { username: { contains: filters.search, mode: "insensitive" } },
             ],
           }
         : {}),

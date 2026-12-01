@@ -22,7 +22,11 @@ continuar sendo a plataforma oficial de formação depois dele.
 
 ## Como rodar
 
-Requisitos: **Node.js 20+**.
+Requisitos: **Node.js 20+** e **PostgreSQL** (local, o mais simples é via Docker):
+
+```bash
+docker run -d --name larp-pg -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=larp -p 5432:5432 postgres:16-alpine
+```
 
 ```bash
 npm install
@@ -52,8 +56,7 @@ npm run dev
 
 A aplicação fica em <http://localhost:3000>.
 
-> O banco padrão é **SQLite** (`dev.db` na raiz) — não é preciso instalar nada.
-> Para PostgreSQL, veja [Deploy](#deploy).
+> O `DATABASE_URL` do `.env.example` já aponta para esse container.
 
 ---
 
@@ -94,7 +97,7 @@ consultados** — apenas regerados pelo painel (ver [Segurança](#segurança)).
 |---|---|
 | Framework | Next.js 16 (App Router, React 19, Server Components) |
 | Linguagem | TypeScript (modo estrito) |
-| Banco | Prisma 7 + SQLite (dev) / PostgreSQL (produção) |
+| Banco | Prisma 7 + PostgreSQL |
 | Autenticação | JWT HS256 em cookie `httpOnly` (`jose`) + `bcryptjs` |
 | Validação | Zod |
 | Estilo | Tailwind CSS v4 + design system próprio |
@@ -355,41 +358,36 @@ Itens que continuam pendentes e dependem de decisão de vocês:
 
 ## Deploy
 
-A aplicação roda em qualquer plataforma que suporte Next.js (Vercel, Railway, Render,
-Docker). Para produção:
+O projeto está pronto para a **Vercel** com PostgreSQL.
 
-**1. Trocar o banco para PostgreSQL**
+**1. Importar o repositório** em <https://vercel.com/new>. O framework (Next.js) é
+detectado sozinho; não precisa mudar comando de build — a Vercel usa o script
+`vercel-build`, que gera o Prisma Client, aplica as migrations e compila.
 
-Em `prisma/schema.prisma`:
+**2. Criar o banco**: no projeto da Vercel, *Storage → Create Database → Neon (Postgres)*
+e conecte ao projeto. Isso cria `DATABASE_URL` e `DATABASE_URL_UNPOOLED`
+(a segunda é usada pelas migrations). Qualquer outro Postgres serve — basta definir
+`DATABASE_URL`.
 
-```prisma
-datasource db {
-  provider = "postgresql"
-}
-```
-
-Instale o adapter e ajuste `src/lib/db.ts` (o arquivo já documenta a troca):
-
-```bash
-npm install @prisma/adapter-pg
-```
-
-**2. Variáveis de ambiente**
+**3. Variáveis de ambiente** (*Settings → Environment Variables*):
 
 ```
-DATABASE_URL=postgresql://usuario:senha@host:5432/larp?schema=public
 AUTH_SECRET=<segredo novo, 48 bytes>
-NEXT_PUBLIC_APP_URL=https://larp.undb.edu.br
+NEXT_PUBLIC_APP_URL=https://seu-dominio.vercel.app
 ```
 
-**3. Aplicar migrations e (opcionalmente) semear**
+**4. Deploy.** Depois do primeiro deploy, para popular dados de demonstração, rode
+localmente apontando para o banco de produção:
 
 ```bash
-npm run db:deploy
+DATABASE_URL="<url do neon>" AUTH_SECRET="<mesmo segredo da Vercel>" npm run db:seed
 ```
 
-> Rode `npm run db:seed` em produção **apenas** se quiser os dados de demonstração.
-> Ele apaga todo o conteúdo existente antes de inserir.
+> O seed **apaga todo o conteúdo** existente antes de inserir. E o `AUTH_SECRET` precisa
+> ser o mesmo da Vercel, senão os PINs das equipes não batem.
+
+> **Limite de upload:** funções da Vercel aceitam no máximo ~4,5 MB por requisição,
+> então envios maiores que isso falham mesmo com o limite de 10 MB do app.
 
 ---
 

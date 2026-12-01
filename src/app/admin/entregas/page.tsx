@@ -36,9 +36,9 @@ export default async function AdminSubmissionsPage({ searchParams }: PageProps<"
         ...(search
           ? {
               OR: [
-                { user: { fullName: { contains: search } } },
-                { team: { name: { contains: search } } },
-                { challenge: { title: { contains: search } } },
+                { user: { fullName: { contains: search, mode: "insensitive" } } },
+                { team: { name: { contains: search, mode: "insensitive" } } },
+                { challenge: { title: { contains: search, mode: "insensitive" } } },
               ],
             }
           : {}),

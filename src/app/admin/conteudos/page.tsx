@@ -37,7 +37,7 @@ export default async function AdminLessonsPage({ searchParams }: PageProps<"/adm
     db.lesson.findMany({
       where: {
         ...(moduleId ? { moduleId } : {}),
-        ...(search ? { title: { contains: search } } : {}),
+        ...(search ? { title: { contains: search, mode: "insensitive" } } : {}),
       },
       orderBy: [{ module: { order: "asc" } }, { order: "asc" }],
       include: {

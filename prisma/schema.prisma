@@ -3,12 +3,9 @@
 // Schema da plataforma de acolhimento, imersão e seleção.
 //
 // Notas de portabilidade:
-//   O provider padrão é SQLite para permitir execução local imediata.
-//   SQLite (via Prisma) não suporta `enum`, `Json` nativo nem arrays,
-//   portanto esses campos são `String` com constantes tipadas em
+//   O provider é PostgreSQL. O schema nasceu em SQLite, por isso enums,
+//   Json e arrays continuam como `String` com constantes tipadas em
 //   `src/lib/domain/*` e helpers de (de)serialização em `src/lib/json.ts`.
-//   Isso mantém o schema 100% portável para PostgreSQL: basta trocar
-//   `provider = "postgresql"` e rodar as migrations.
 // =====================================================================
 
 generator client {
@@ -17,7 +14,7 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
 }
 
 // ---------------------------------------------------------------------

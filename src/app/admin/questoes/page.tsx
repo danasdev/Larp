@@ -37,7 +37,7 @@ export default async function AdminQuestionsPage({ searchParams }: PageProps<"/a
       where: {
         ...(moduleId ? { moduleId } : {}),
         ...(type ? { type } : {}),
-        ...(search ? { prompt: { contains: search } } : {}),
+        ...(search ? { prompt: { contains: search, mode: "insensitive" } } : {}),
       },
       orderBy: [{ module: { order: "asc" } }, { order: "asc" }],
       include: {

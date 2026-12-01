@@ -1,16 +1,13 @@
 import "server-only";
 
-import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
+import { PrismaPg } from "@prisma/adapter-pg";
 
 import { PrismaClient } from "@/generated/prisma/client";
 
 /**
  * Cliente Prisma compartilhado.
  *
- * O Prisma 7 exige um driver adapter. Para migrar para PostgreSQL:
- *   1. `provider = "postgresql"` em prisma/schema.prisma
- *   2. `npm i @prisma/adapter-pg`
- *   3. troque o adapter abaixo por `new PrismaPg({ connectionString: url })`
+ * O Prisma 7 exige um driver adapter; usamos o `pg` (PostgreSQL).
  *
  * Em desenvolvimento a instância é guardada no escopo global para
  * sobreviver ao hot reload do Next e não esgotar conexões.
@@ -24,7 +21,7 @@ function createPrismaClient() {
     );
   }
 
-  const adapter = new PrismaBetterSqlite3({ url });
+  const adapter = new PrismaPg({ connectionString: url });
 
   return new PrismaClient({
     adapter,

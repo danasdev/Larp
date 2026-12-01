@@ -39,7 +39,7 @@ export default async function AdminChallengesPage({ searchParams }: PageProps<"/
       where: {
         ...(moduleId ? { moduleId } : {}),
         ...(scope ? { scope } : {}),
-        ...(search ? { title: { contains: search } } : {}),
+        ...(search ? { title: { contains: search, mode: "insensitive" } } : {}),
       },
       orderBy: { createdAt: "desc" },
       include: {
