@@ -1,14 +1,15 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { SESSION_COOKIE, verifySession } from "@/lib/auth/jwt";
-import { canAccessAdmin } from "@/lib/domain/roles";
 
 /**
  * Primeira barreira de acesso.
  *
  * Evita que requisições sem sessão cheguem às páginas, mas NÃO é a
- * autorização definitiva: cada página/ação de `/admin` revalida o papel
- * no banco através de `requireAdmin()` (src/lib/auth/session.ts).
+ * autorização: cada página/ação de `/admin` confere o papel no banco através
+ * de `requireAdmin()` (src/lib/auth/session.ts). O papel não é checado aqui
+ * porque o do token fica congelado no login — quem fosse promovido a admin
+ * seria barrado até sair e entrar de novo.
  */
 
 const PUBLIC_ROUTES = [
@@ -53,13 +54,6 @@ export async function proxy(request: NextRequest) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     url.search = `?next=${encodeURIComponent(pathname + search)}`;
-    return NextResponse.redirect(url);
-  }
-
-  if (session && isAdminRoute && !canAccessAdmin(session.role)) {
-    const url = request.nextUrl.clone();
-    url.pathname = "/acesso-negado";
-    url.search = "";
     return NextResponse.redirect(url);
   }
 
